@@ -8,7 +8,9 @@ A Watch Dogs launcher for Apple silicon Macs. The full app bundles the runtime. 
 
 ![Settings in the full app](assets/home-en.png)
 
-## Import both discs from one ZIP
+[Engineering highlights](#engineering-highlights) · [Known limitations](#known-limitations) · [Development history and measurements](docs/engineering.en.md) · [Source and builds](#source-and-builds)
+
+## Import both discs from one ZIP in the full app
 
 The full app requires Apple silicon and macOS 27.2 or later. Testing used an M2 MacBook Air with 8 GB of memory. The following instructions apply to the matching Xbox 360 base game, version `0.0.0.6`.
 
@@ -33,6 +35,33 @@ Use **Local Data** to select different files or locate your saves. Progress is s
 
 </details>
 
+## Engineering highlights
+
+**Version 1.1 changes how the full app imports both discs, checks the local runtime, and manages the game process.** You can inspect all three paths in this repository.
+
+| Problem | How the launcher handles it |
+| --- | --- |
+| How do you import both discs without keeping an extra extracted copy? | The [importer](launcher/backend/Import.hpp) checks the two sets of 173 and 440 files, then streams data into two temporary images. Both must pass full SHA-256 and directory checks before the pair moves into place. Compatible ISOs are read in place. |
+| How does the launcher catch a mismatched driver or a missing library? | The [build script](scripts/build.sh) checks architecture and signatures. [Preflight](launcher/backend/Runtime.hpp) checks that the host is executable and verifies the names, readability, sizes, and SHA-256 digests of all 18 files. A mismatch stops the launch. |
+| Why could macOS lose track of the launcher while the game was running? | The [launcher](launcher/backend/Bridge.hpp) now uses `posix_spawn` to keep the AppKit event loop alive. The game holds an exclusive lock while the launcher handles reactivation, normal exit, and failures. |
+
+### Graphics and performance
+
+These measurements come from **earlier full runtime builds** on an M2 MacBook Air with 8 GB of memory and a 60 Hz display. The graphics driver and warm caches are outside this repository.
+
+- **Black flashes in the city.** Version 0.39 deferred cleanup that could clear active texture bindings until the draw had been encoded. In matching stress-test windows, failed lookups for valid requests fell from 90 to zero. The counter tracks one failure mode.
+- **Metal pipeline caching.** Regrouping the RC4 archives reduced their size from 340.00 to 313.26 MiB. All 14,488 measurable historical descriptors hit with fallback compilation disabled. A new scene still produced a 200 ms gap during gameplay.
+- **Quick menu.** Across 20 F7 openings in RC3, all 614 consecutive presentation intervals were about 33.33 ms. The background kept moving while the menu loaded. The first keypress still took about 210 ms to reach the screen.
+
+## Known limitations
+
+- **Compatibility.** Testing covers the Xbox 360 base release and disc layout above. 1080p30 on an 8 GB M1 remains a target. Other Macs, external displays, first use on a separate clean Mac, and the full campaign still need broader testing.
+- **Image quality and frame rate.** Built-in 1440p describes the output after MetalFX upscaling. The usual 1× path renders the main scene at 1152×648 and composites at 1280×720. Start at 30 FPS with VSync. Workload and heat can reduce higher rates. This build uses no frame interpolation.
+- **Long sessions.** First-use pipeline creation, GPU queueing, and memory pressure can still cause hitches. Process memory kept rising in a short window with flat Metal allocations. Stability over a two-hour loop of the same route remains unverified.
+- **Files and shutdown.** Keep game files and the active cache on local storage. If Finder shows cloud placeholders, choose **Keep Downloaded** and retry. Some earlier runs logged thread waits or GPU warnings at exit. Shutdown still needs wider testing.
+
+**[Read the development history and measurements](docs/engineering.en.md)** for the 30 FPS baseline, an 833 ms stall, the frame interpolation experiment, memory reclamation, and the scope of the 1.1 import and launch tests.
+
 ## Source and builds
 
 [Interface](launcher/Main.mm) · [Disc import](launcher/backend/Import.hpp) · [Runtime checks](launcher/backend/Runtime.hpp) · [Process lifecycle](launcher/backend/Bridge.hpp) · [Bundling](scripts/RuntimeKit.mm)
@@ -44,7 +73,9 @@ With Apple developer tools and the macOS 27.2 SDK or later, run these commands a
 ./scripts/build.sh
 ```
 
-The default build produces `build/Loopwire Auto.app` for viewing the interface and adjusting settings. GitHub's source archive contains no runtime binaries.
+The default build produces `build/Loopwire Auto.app` for viewing the interface and adjusting settings. The preview and full app share preferences on the same account. Changes in the preview can affect the next launch of the full app.
+
+**The preview still shows a file picker.** Even with the right game files, preflight stops if the runtime is missing. Extracting the game again cannot supply those components.
 
 <details>
 <summary>Build the full app with a matching local runtime</summary>
